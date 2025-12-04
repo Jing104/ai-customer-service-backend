@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.jing.knowledge.mapper.KnowledgeMapper">
+
+    <insert id="insertKnowledge">
+        INSERT INTO knowledge(user_id, title, content, embedding, create_time, update_time,del)
+        VALUES(#{userId}, #{title}, #{content}, #{embedding}, NOW(), NOW(), 0);
+    </insert>
+    <update id="updateKnowledge">
+        UPDATE knowledge SET title=#{title}, content=#{content},embedding=#{embedding}, update_time=NOW() WHERE id=#{id} AND del = 0;
+    </update>
+    <update id="deleteKnowledge">
+        UPDATE  knowledge SET del = 1 WHERE id = #{id};
+    </update>
+    <select id="selectById" resultType="com.jing.knowledge.entity.Knowledge">
+        SELECT * FROM knowledge WHERE id = #{id} AND del = 0;
+    </select>
+    <select id="selectAll" resultType="com.jing.knowledge.entity.Knowledge">
+        SELECT * FROM knowledge WHERE del = 0 ;
+    </select>
+    <select id="selectAllByUserId" resultType="com.jing.knowledge.entity.Knowledge">
+        SELECT * FROM knowledge WHERE del = 0 AND user_id = #{userId};
+    </select>
+</mapper>

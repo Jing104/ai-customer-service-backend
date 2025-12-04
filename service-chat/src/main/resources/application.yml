@@ -1,0 +1,22 @@
+server:
+  port: 8082
+spring:
+  application:
+    name: service-chat
+  main:
+    allow-bean-definition-overriding: true
+  config:
+    import:
+      - nacos:service-chat.yaml
+
+  cloud:
+    nacos:
+      discovery:
+        server-addr: localhost:8848
+      config:
+        server-addr: localhost:8848
+
+rocketmq:
+  name-server: 127.0.0.1:9876
+  producer:
+    group: chat-producer-group

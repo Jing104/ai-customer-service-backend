@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.jing.chat.mapper.ConversationMapper">
+    <resultMap id="ConversationListMap" type="com.jing.dto.conversationDTO.ConversationListDTO">
+        <result column="id" property="conversationId"/>
+        <result column="title" property="title"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <select id="getConversationList" resultMap="ConversationListMap">
+        SELECT id, title, create_time
+        FROM conversation
+        WHERE user_id = #{userId} AND del = 0;
+    </select>
+    <insert id="addConversation" parameterType="com.jing.chat.entity.Conversation"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO conversation (user_id, title, create_time,del)
+        VALUES (#{userId}, #{title}, NOW(),0)
+    </insert>
+    <update id="deleteConversation">
+        update conversation set del = 1,update_time = now() WHERE id = #{conversationId} AND del = 0;
+    </update>
+
+
+    <select id="findConversationById" resultType="com.jing.chat.entity.Conversation">
+        SELECT * FROM conversation WHERE id = #{id} AND del = 0;
+    </select>
+
+</mapper>
