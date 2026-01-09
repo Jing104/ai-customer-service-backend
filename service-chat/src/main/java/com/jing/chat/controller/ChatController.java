@@ -27,23 +27,7 @@ public class ChatController {
     public Result<ChatResponseDTO> ask(@RequestBody ChatRequestDTO requestDTO) {
         return chatService.chat(requestDTO);
     }
-    @RequestMapping("/ask/stream")
-    public SseEmitter askStream(@RequestBody ChatRequestDTO requestDTO) {
-    Long conversationId = requestDTO.getConversationId();
-    String question = requestDTO.getQuestion();
-        //设置超时时间
-        SseEmitter emitter = new SseEmitter(60 * 1000L);
-        // 异步处理流式输出
-        sseExecutor.execute(() -> {
-            try {
-                // 模拟流式输出
-                chatService.streamResponse(emitter, conversationId, question);
-            } catch (Exception e) {
-                emitter.completeWithError(e);
-            }
-        });
-        return emitter;
-    }
+
 
 
     /**
@@ -61,5 +45,22 @@ public class ChatController {
     public Result deleteConversation(@RequestBody ConversationDTO conversationDTO) {
         long conversationId = conversationDTO.getConversationId();
         return chatService.deleteConversation(conversationId);
+    }
+    @RequestMapping("/ask/stream")
+    public SseEmitter askStream(@RequestBody ChatRequestDTO requestDTO) {
+        Long conversationId = requestDTO.getConversationId();
+        String question = requestDTO.getQuestion();
+        //设置超时时间
+        SseEmitter emitter = new SseEmitter(60 * 1000L);
+        // 异步处理流式输出
+        sseExecutor.execute(() -> {
+            try {
+                // 模拟流式输出
+                chatService.streamResponse(emitter, conversationId, question);
+            } catch (Exception e) {
+                emitter.completeWithError(e);
+            }
+        });
+        return emitter;
     }
 }

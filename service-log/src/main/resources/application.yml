@@ -3,3 +3,14 @@ server:
 spring:
   application:
     name: service-log
+
+  config:
+    import:
+      - nacos:service-knowledge.yaml
+
+  cloud:
+    nacos:
+      discovery:
+        server-addr: localhost:8848
+      config:
+        server-addr: localhost:8848

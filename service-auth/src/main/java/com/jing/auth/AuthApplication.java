@@ -16,7 +16,6 @@ import org.springframework.cloud.openfeign.EnableFeignClients;
 @EnableDiscoveryClient
 @EnableFeignClients(basePackages = {"com.jing"})
 public class AuthApplication {
-    Integer
     public static void main(String[] args) {
         SpringApplication.run(AuthApplication.class, args);
     }
