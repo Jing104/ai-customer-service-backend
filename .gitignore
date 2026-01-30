@@ -1,16 +1,34 @@
+### Java & Maven ###
 target/
-!.mvn/wrapper/maven-wrapper.jar
-!**/src/main/**/target/
-!**/src/test/**/target/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.nextSnapshot
+release.properties
+dependency-reduced-pom.xml
+buildNumber.properties
+.mvn/timing.properties
+# 排除 Maven 封装器，除非你明确需要提交它
+.mvn/wrapper/maven-wrapper.properties
+
+### Logs ###
+*.log
+logs/
 
 ### IntelliJ IDEA ###
+.idea/
+*.iws
+*.iml
+*.ipr
+out/
+# 即使是 vcs.xml 或 modules.xml 也不建议提交，因为每个人的本地路径可能不同
 .idea/modules.xml
 .idea/jarRepositories.xml
 .idea/compiler.xml
 .idea/libraries/
-*.iws
-*.iml
-*.ipr
+.idea/vcs.xml
+.idea/misc.xml
+.idea/workspace.xml
 
 ### Eclipse ###
 .apt_generated
@@ -28,11 +46,20 @@ target/
 /nbdist/
 /.nb-gradle/
 build/
-!**/src/main/**/build/
-!**/src/test/**/build/
 
 ### VS Code ###
 .vscode/
 
-### Mac OS ###
+### OS Specific ###
 .DS_Store
+.DS_Store?
+._*
+Thumbs.db
+desktop.ini
+
+### Frontend (如果你有前端模块) ###
+node_modules/
+dist/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
