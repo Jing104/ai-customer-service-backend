@@ -6,7 +6,7 @@ spring:
 
   config:
     import:
-      - nacos:service-knowledge.yaml
+      - nacos:service-log.yaml
 
   cloud:
     nacos:

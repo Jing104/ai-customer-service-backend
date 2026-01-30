@@ -11,10 +11,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
+import java.util.ArrayDeque;
 import java.util.Map;
+import java.util.Queue;
 
 /**
- * 网关鉴权，common里面也有手写的其他鉴权，有点冗余冲突了，以后有空再优化
+ * 网关鉴权\
  */
 @Slf4j
 @Component
@@ -48,10 +50,12 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
 
             Map<String, Object> claims = JwtUtil.parseToken(token);
             String userId = claims.get("id").toString();
+            String userName = claims.get("userName").toString();
 
             // 添加 X-USER-ID 到请求头中
             ServerWebExchange newExchange = exchange.mutate()
                     .request(builder -> builder.header("X-USER-ID", userId))
+                    .request(builder -> builder.header("X-USER-NAME", userName))
                     .build();
 
             return chain.filter(newExchange);
@@ -64,6 +68,7 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
 
     @Override
     public int getOrder() {
+        Queue<Integer> queue = new ArrayDeque<>();
         return -1; //优先级越小越优先
     }
 }

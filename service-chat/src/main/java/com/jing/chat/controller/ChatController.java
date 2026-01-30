@@ -1,4 +1,5 @@
 package com.jing.chat.controller;
+import com.jing.async.AsyncRequestContextExecutor;
 import com.jing.dto.conversationDTO.ChatRequestDTO;
 import com.jing.dto.conversationDTO.ChatResponseDTO;
 import com.jing.dto.conversationDTO.ConversationDTO;
@@ -52,15 +53,16 @@ public class ChatController {
         String question = requestDTO.getQuestion();
         //设置超时时间
         SseEmitter emitter = new SseEmitter(60 * 1000L);
-        // 异步处理流式输出
-        sseExecutor.execute(() -> {
+        // 异步处理流式输出，使用 AsyncRequestContextExecutor 传递上下文
+        AsyncRequestContextExecutor.runAsync(() -> {
             try {
                 // 模拟流式输出
                 chatService.streamResponse(emitter, conversationId, question);
             } catch (Exception e) {
                 emitter.completeWithError(e);
             }
-        });
+            return null;
+        }, sseExecutor);
         return emitter;
     }
 }

@@ -1,6 +1,6 @@
 package com.jing.config;
 
-import com.jing.interceptors.LoginInterceptor;
+import com.jing.interceptors.UserContextInterceptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
@@ -13,11 +13,11 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
     @Autowired
-    private LoginInterceptor loginInterceptor;
+    private UserContextInterceptor userContextInterceptor;
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(loginInterceptor)
+        registry.addInterceptor(userContextInterceptor)
                 .excludePathPatterns("/user/login", "/user/login", "/user/register", "/user/getVerificationCode", "/user/getUpdatePwdCode",
                         "/doc.html", "/favicon.ico",
                         "/swagger-resources/**",
