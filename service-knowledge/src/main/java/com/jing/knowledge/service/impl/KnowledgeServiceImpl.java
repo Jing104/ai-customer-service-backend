@@ -1,5 +1,6 @@
 package com.jing.knowledge.service.impl;
 
+import com.jing.async.AsyncRequestContextExecutor;
 import com.jing.dto.knowledge.KnowledgeDTO;
 import com.jing.knowledge.entity.Knowledge;
 import com.jing.knowledge.entity.es.KnowledgeDoc;
@@ -9,7 +10,10 @@ import com.jing.knowledge.service.IKnowledgeService;
 import com.jing.response.Result;
 import com.jing.util.IEmbeddingService;
 import com.jing.util.ThreadLocalUtil;
+import org.elasticsearch.common.lucene.search.function.CombineFunction;
+import org.elasticsearch.index.query.BoolQueryBuilder;
 import org.elasticsearch.index.query.QueryBuilders;
+import org.elasticsearch.index.query.functionscore.ScoreFunctionBuilders;
 import org.elasticsearch.script.Script;
 import org.elasticsearch.script.ScriptType;
 import org.springframework.beans.BeanUtils;
@@ -212,6 +216,9 @@ public class KnowledgeServiceImpl implements IKnowledgeService {
             }
         }
     }
+    @Autowired
+    private java.util.concurrent.ExecutorService executorService;
+
     @Override
     public Result<List<KnowledgeDTO>> searchSimilar(String question) {
         float[] questionVec = embeddingService.getEmbedding(question);
@@ -219,49 +226,112 @@ public class KnowledgeServiceImpl implements IKnowledgeService {
             return Result.error("embedding 生成失败");
         }
 
-        // 构造 ES 查询：计算余弦相似度
-        // cosineSimilarity(params.query_vector, 'embedding') + 1.0
-        // 加 1.0 是防止出现负数导致报错 (cosine 范围 -1 到 1)
-        Map<String, Object> params = new HashMap<>();
-        params.put("query_vector", questionVec);
+        // 获取当前用户ID
+        Map<String, Object> claimsMap = ThreadLocalUtil.get();
+        Integer userId = (Integer) claimsMap.get("id");
+        // 需要在主线程获取，传给异步线程，因为 ThreadLocal 在异步线程会失效
+        // 或者使用 TransmittableThreadLocal (但在本项目中简单传值即可)
+        
+        // 常量定义
+        int RRF_K = 60;
+        int TOP_K_CANDIDATES = 10; // 单路召回数量，取多一点以便融合
 
-        Script script = new Script(
-                ScriptType.INLINE,
-                "painless",
-                "cosineSimilarity(params.query_vector, 'embedding') + 1.0",
-                params
-        );
+        // 1. 任务A：文本检索 (Text Search)
+        java.util.concurrent.CompletableFuture<SearchHits<KnowledgeDoc>> textSearchFuture = AsyncRequestContextExecutor.runAsync(() -> {
+            BoolQueryBuilder boolQuery = QueryBuilders.boolQuery();
+            boolQuery.filter(QueryBuilders.termQuery("userId", userId)); // 用户隔离
+            boolQuery.must(QueryBuilders.multiMatchQuery(question, "title", "content")
+                    .analyzer("ik_smart")); // 纯文本匹配
 
-        // 构建查询：所有文档参与打分
-        NativeSearchQuery query = new NativeSearchQueryBuilder()
-                .withQuery(QueryBuilders.scriptScoreQuery(QueryBuilders.matchAllQuery(), script))
-                .withPageable(org.springframework.data.domain.PageRequest.of(0, 3)) // Top 3
-                .build();
+            NativeSearchQuery query = new NativeSearchQueryBuilder()
+                    .withQuery(boolQuery)
+                    .withPageable(org.springframework.data.domain.PageRequest.of(0, TOP_K_CANDIDATES))
+                    .build();
+            return elasticsearchOperations.search(query, KnowledgeDoc.class);
+        }, executorService);
 
-        SearchHits<KnowledgeDoc> hits = elasticsearchOperations.search(query, KnowledgeDoc.class);
+        // 2. 任务B：向量检索 (Vector Search)
+        java.util.concurrent.CompletableFuture<SearchHits<KnowledgeDoc>> vectorSearchFuture = AsyncRequestContextExecutor.runAsync(() -> {
+            Map<String, Object> params = new HashMap<>();
+            params.put("query_vector", questionVec);
+            Script script = new Script(
+                    ScriptType.INLINE, "painless",
+                    "cosineSimilarity(params.query_vector, 'embedding') + 1.0", params
+            );
 
-        List<KnowledgeDTO> result = hits.getSearchHits().stream().map(hit -> {
-            KnowledgeDoc doc = hit.getContent();
-            KnowledgeDTO dto = new KnowledgeDTO();
-            dto.setId(Integer.valueOf(doc.getId()));
-            dto.setUserId(doc.getUserId());
-            dto.setTitle(doc.getTitle());
-            dto.setContent(doc.getContent());
-            // 还原 CSV 格式的 embedding 用于兼容前端或其他逻辑（可选）
-            if (doc.getEmbedding() != null) {
-                StringBuilder sb = new StringBuilder();
-                for (int i = 0; i < doc.getEmbedding().length; i++) {
-                    sb.append(doc.getEmbedding()[i]);
-                    if (i < doc.getEmbedding().length - 1) sb.append(",");
-                }
-                dto.setEmbedding(sb.toString());
+            BoolQueryBuilder boolQuery = QueryBuilders.boolQuery();
+            boolQuery.filter(QueryBuilders.termQuery("userId", userId)); // 用户隔离
+
+            NativeSearchQuery query = new NativeSearchQueryBuilder()
+                    .withQuery(QueryBuilders.scriptScoreQuery(boolQuery, script))
+                    .withPageable(org.springframework.data.domain.PageRequest.of(0, TOP_K_CANDIDATES))
+                    .build();
+            return elasticsearchOperations.search(query, KnowledgeDoc.class);
+        }, executorService);
+
+        try {
+            // 3. 等待并行任务完成
+            java.util.concurrent.CompletableFuture.allOf(textSearchFuture, vectorSearchFuture).join();
+            SearchHits<KnowledgeDoc> textHits = textSearchFuture.get();
+            SearchHits<KnowledgeDoc> vectorHits = vectorSearchFuture.get();
+
+            // 4. RRF 融合逻辑
+            Map<String, Double> rrfScoreMap = new HashMap<>();
+            Map<String, KnowledgeDoc> docDetailMap = new HashMap<>();
+
+            // 处理文本结果
+            int rank = 1;
+            for (org.springframework.data.elasticsearch.core.SearchHit<KnowledgeDoc> hit : textHits) {
+                String docId = hit.getContent().getId();
+                docDetailMap.putIfAbsent(docId, hit.getContent());
+                double score = 1.0 / (RRF_K + rank);
+                rrfScoreMap.merge(docId, score, Double::sum);
+                rank++;
             }
-            // 相似度分数还原 (减去 1.0)
-            dto.setSimilarity(hit.getScore() - 1.0);
-            return dto;
-        }).collect(Collectors.toList());
 
-        return Result.success(result);
+            // 处理向量结果
+            rank = 1;
+            for (org.springframework.data.elasticsearch.core.SearchHit<KnowledgeDoc> hit : vectorHits) {
+                String docId = hit.getContent().getId();
+                docDetailMap.putIfAbsent(docId, hit.getContent());
+                double score = 1.0 / (RRF_K + rank);
+                rrfScoreMap.merge(docId, score, Double::sum);
+                rank++;
+            }
+
+            // 5. 排序并取 Top 3
+            List<KnowledgeDTO> result = rrfScoreMap.entrySet().stream()
+                    .sorted(Map.Entry.<String, Double>comparingByValue().reversed()) // 分数降序
+                    .limit(3) // 最终只取 Top 3
+                    .map(entry -> {
+                        KnowledgeDoc doc = docDetailMap.get(entry.getKey());
+                        KnowledgeDTO dto = new KnowledgeDTO();
+                        dto.setId(Integer.valueOf(doc.getId()));
+                        dto.setUserId(doc.getUserId());
+                        dto.setTitle(doc.getTitle());
+                        dto.setContent(doc.getContent());
+                        
+                        // 还原 CSV (可选)
+                        if (doc.getEmbedding() != null) {
+                            StringBuilder sb = new StringBuilder();
+                            for (int i = 0; i < doc.getEmbedding().length; i++) {
+                                sb.append(doc.getEmbedding()[i]);
+                                if (i < doc.getEmbedding().length - 1) sb.append(",");
+                            }
+                            dto.setEmbedding(sb.toString());
+                        }
+                        // 设置 RRF 分数作为相似度展示
+                        dto.setSimilarity(entry.getValue()); 
+                        return dto;
+                    })
+                    .collect(Collectors.toList());
+
+            return Result.success(result);
+
+        } catch (Exception e) {
+            e.printStackTrace();
+            return Result.error("检索服务异常: " + e.getMessage());
+        }
     }
 
     // 移除废弃的辅助方法

@@ -1,9 +1,11 @@
 package com.jing.gateway.filter;
 
+import com.auth0.jwt.exceptions.JWTVerificationException;
+import com.auth0.jwt.exceptions.TokenExpiredException;
+import com.jing.gateway.config.AuthProperties;
 import com.jing.util.JwtUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.support.DefaultSingletonBeanRegistry;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -11,12 +13,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
-import java.util.ArrayDeque;
 import java.util.Map;
-import java.util.Queue;
 
 /**
- * 网关鉴权\
+ * 网关鉴权
  */
 @Slf4j
 @Component
@@ -25,13 +25,20 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
     @Autowired
     private StringRedisTemplate redisTemplate;
 
+    @Autowired
+    private AuthProperties authProperties;
+
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, org.springframework.cloud.gateway.filter.GatewayFilterChain chain) {
         String path = exchange.getRequest().getURI().getPath();
 
         // 白名单路径
-        if (path.contains("/user/login") || path.contains("/user/register") || path.contains("/user/getVerificationCode")) {
-            return chain.filter(exchange);
+        if (authProperties.getWhitelist() != null) {
+            for (String allowPath : authProperties.getWhitelist()) {
+                if (path.contains(allowPath)) {
+                    return chain.filter(exchange);
+                }
+            }
         }
 
         String token = exchange.getRequest().getHeaders().getFirst("Authorization");
@@ -59,6 +66,16 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
                     .build();
 
             return chain.filter(newExchange);
+        } catch (TokenExpiredException e) {
+            log.error("Token 已过期", e);
+            exchange.getResponse().setStatusCode(org.springframework.http.HttpStatus.UNAUTHORIZED);
+            exchange.getResponse().getHeaders().add("X-Auth-Error", "Token Expired");
+            return exchange.getResponse().setComplete();
+        } catch (JWTVerificationException e) {
+            log.error("Token 校验失败", e);
+            exchange.getResponse().setStatusCode(org.springframework.http.HttpStatus.UNAUTHORIZED);
+            exchange.getResponse().getHeaders().add("X-Auth-Error", "Invalid Token");
+            return exchange.getResponse().setComplete();
         } catch (Exception e) {
             log.error("Token 解析失败", e);
             exchange.getResponse().setStatusCode(org.springframework.http.HttpStatus.UNAUTHORIZED);
@@ -68,7 +85,6 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
 
     @Override
     public int getOrder() {
-        Queue<Integer> queue = new ArrayDeque<>();
         return -1; //优先级越小越优先
     }
 }
